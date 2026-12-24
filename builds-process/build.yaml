@@ -1,0 +1,24 @@
+apiVersion: shipwright.io/v1beta1
+kind: Build
+metadata:
+  name: go-web-build
+spec:
+  source:
+    type: Git
+    git:
+      url: git@github.com:devakshaygupta/DO288.git
+      cloneSecret: github-ssh
+    contextDir: builds-process/go-web
+  strategy:
+    name: buildpacks
+    kind: ClusterBuildStrategy
+  paramValues:
+    - name: cnb-builder-image
+      value: docker.io/paketobuildpacks/builder-jammy-base:0.4.717
+    - name: run-image
+      value: docker.io/paketobuildpacks/run-jammy-base:0.1.321
+    - name: env-vars
+      values:
+        - value: GOARCH=arm64
+  output:
+    image: image-registry.openshift-image-registry.svc:5000/builds-process/go-web

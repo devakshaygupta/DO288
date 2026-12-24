@@ -1,0 +1,313 @@
+apiVersion: shipwright.io/v1beta1
+kind: ClusterBuildStrategy
+metadata:
+  name: buildpacks
+spec:
+  parameters:
+  - default: "0.14"
+    description: Platform API Version supported
+    name: cnb-platform-api
+  - default: ""
+    description: Builder image containing the buildpacks. This is also the image the
+      extender will use if kind=build.
+    name: cnb-builder-image
+  - default: buildpacksio/lifecycle:0.21.5
+    description: The image to use when executing Lifecycle phases.
+    name: cnb-lifecycle-image
+  - default: debug
+    description: Logging level
+    name: cnb-log-level
+  - default: ""
+    description: Reference to a run image to use.
+    name: run-image
+  - default: ""
+    description: The name of the persistent app cache image (if no cache workspace
+      is provided).
+    name: cache-image
+  - default: ""
+    description: The default process type to set on the image.
+    name: process-type
+  - defaults: []
+    description: Environment variables to set during _build-time_.
+    name: env-vars
+    type: array
+  - default: empty-dir
+    description: The name of the platform directory.
+    name: platform-dir
+  - default: "1001"
+    description: The user ID of the builder image user.
+    name: user-id
+  - default: "1000"
+    description: The group ID of the builder image user.
+    name: group-id
+  - default: /tekton/home
+    description: Absolute path to the user's home directory.
+    name: user-home
+  - default: ws-pvc
+    description: Name of the Persistent Volume Claim for cache
+    name: cache-pvc-name
+  - default: build
+    description: The kind of image to extend ('build' or 'run'). Passed to the extender.
+    name: cnb-extender-kind
+  - default: /layers/extended
+    description: Directory of extended layers, passed as -extended flag to the exporter.
+      Assumes extender outputs here.
+    name: cnb-extended-dir-exporter
+  steps:
+  - args:
+    - -c
+    - |
+      set -e
+
+      # TODO: To be reviewed as shipwright don't support like Tekton workspaces
+      if [[ "$(workspaces.cache.bound)" == "true" ]]; then
+       echo "> Setting permissions on '$(workspaces.cache.path)'..."
+       chown -R "$(params.user-id):$(params.group-id)" "$(workspaces.cache.path)"
+      fi
+
+      # Ensure standard CNB directories have correct ownership
+      # Also ensure /kaniko directory has correct ownership if it's pre-created by volume mount
+      for path in "/tekton/home" "/layers" "$(workspaces.source.path)" "/cache" "/platform" "/kaniko"; do
+        if [ -d "$path" ]; then # Check if directory exists before chown
+          echo "> Setting permissions on '$path'..."
+          chown -R "$(params.user-id):$(params.group-id)" "$path"
+        else
+          echo "> Directory '$path' not found, skipping permissions."
+        fi
+      done
+
+      echo "> Parsing additional configuration..."
+      parsing_flag=""
+      envs=()
+      for arg in "$@"; do
+          if [[ "$arg" == "--env-vars" ]]; then
+              echo "-> Parsing env variables..."
+              parsing_flag="env-vars"
+          elif [[ "$parsing_flag" == "env-vars" ]]; then
+              envs+=("$arg")
+          fi
+      done
+
+      echo "> Processing any environment variables..."
+      ENV_DIR="/platform/env" # [1]
+
+      echo "--> Creating 'env' directory: $ENV_DIR"
+      mkdir -p "$ENV_DIR"
+
+      for env in "${envs[@]}"; do
+          IFS='=' read -r key value string <<< "$env"
+          if [[ "$key" != "" && "$value" != "" ]]; then
+              path="${ENV_DIR}/${key}"
+              echo "--> Writing ${path}..."
+              echo -n "$value" > "$path"
+          fi
+      done
+      cat /etc/pki/tls/certs/ca-bundle.crt /var/run/registry-ca/service-ca.crt > /merged-ca/ca-bundle.crt
+    - --
+    - --env-vars
+    - $(params.env-vars[*])
+    image: registry.redhat.io/ubi9@sha256:7e9e550cff08de263c70e4808b5d93d3cc9efd371e23e5ef2700919896696609
+    name: prepare
+    volumeMounts:
+    - mountPath: /layers
+      name: layers-dir
+    - mountPath: /platform
+      name: empty-dir
+    - mountPath: /cache
+      name: cache-dir
+    - mountPath: /tekton/home
+      name: empty-dir
+    - mountPath: /kaniko
+      name: kaniko-work-dir
+    - mountPath: /var/run/registry-ca
+      name: registry-ca
+      readOnly: true
+    - mountPath: /merged-ca
+      name: merged-ca
+  - args:
+    - -log-level
+    - $(params.cnb-log-level)
+    - -layers
+    - /layers
+    - -run-image
+    - $(params.run-image)
+    - -cache-image
+    - $(params.cache-image)
+    - -uid
+    - $(params.user-id)
+    - -gid
+    - $(params.group-id)
+    - $(params.shp-output-image)
+    command:
+    - /cnb/lifecycle/analyzer
+    env:
+    - name: CNB_PLATFORM_API
+      value: $(params.cnb-platform-api)
+    - name: SSL_CERT_FILE
+      value: /merged-ca/ca-bundle.crt
+    image: $(params.cnb-lifecycle-image)
+    name: analyze
+    volumeMounts:
+    - mountPath: /layers
+      name: layers-dir
+    - mountPath: /merged-ca
+      name: merged-ca
+      readOnly: true
+  - args:
+    - -log-level
+    - $(params.cnb-log-level)
+    - -app
+    - $(params.shp-source-context)
+    - -group
+    - /layers/group.toml
+    - -plan
+    - /layers/plan.toml
+    - -platform
+    - /platform
+    - -run
+    - /platform/run.toml
+    command:
+    - /cnb/lifecycle/detector
+    env:
+    - name: CNB_PLATFORM_API
+      value: $(params.cnb-platform-api)
+    image: $(params.cnb-builder-image)
+    name: detect
+    volumeMounts:
+    - mountPath: /layers
+      name: layers-dir
+    - mountPath: /platform
+      name: empty-dir
+    - mountPath: /tekton/home
+      name: empty-dir
+  - args:
+    - -log-level
+    - $(params.cnb-log-level)
+    - -group
+    - /layers/group.toml
+    - -layers
+    - /layers
+    - -cache-dir
+    - /cache
+    - -cache-image
+    - $(params.cache-image)
+    - -uid
+    - $(params.user-id)
+    - -gid
+    - $(params.group-id)
+    - -build-image
+    - $(params.cnb-builder-image)
+    command:
+    - /cnb/lifecycle/restorer
+    env:
+    - name: CNB_PLATFORM_API
+      value: $(params.cnb-platform-api)
+    image: $(params.cnb-lifecycle-image)
+    name: restore
+    volumeMounts:
+    - mountPath: /layers
+      name: layers-dir
+    - mountPath: /cache
+      name: cache-dir
+    - mountPath: /kaniko
+      name: kaniko-work-dir
+  - args:
+    - -log-level
+    - $(params.cnb-log-level)
+    - -app
+    - $(params.shp-source-context)
+    - -layers
+    - /layers
+    - -group
+    - /layers/group.toml
+    - -plan
+    - /layers/plan.toml
+    - -platform
+    - /platform
+    command:
+    - /cnb/lifecycle/builder
+    env:
+    - name: CNB_PLATFORM_API
+      value: $(params.cnb-platform-api)
+    image: $(params.cnb-builder-image)
+    name: build-and-push
+    securityContext:
+      runAsGroup: 1000
+    volumeMounts:
+    - mountPath: /layers
+      name: layers-dir
+    - mountPath: /platform
+      name: empty-dir
+    - mountPath: /tekton/home
+      name: empty-dir
+    - mountPath: /cache
+      name: cache-dir
+  - args:
+    - -log-level
+    - $(params.cnb-log-level)
+    - -app
+    - $(params.shp-source-context)
+    - -layers
+    - /layers
+    - -group
+    - /layers/group.toml
+    - -cache-dir
+    - /cache
+    - -cache-image
+    - $(params.cache-image)
+    - -report
+    - /layers/report.toml
+    - -project-metadata
+    - /platform/project-metadata.toml
+    - -process-type
+    - $(params.process-type)
+    - -uid
+    - $(params.user-id)
+    - -gid
+    - $(params.group-id)
+    - -extended
+    - $(params.cnb-extended-dir-exporter)
+    - $(params.shp-output-image)
+    command:
+    - /cnb/lifecycle/exporter
+    env:
+    - name: CNB_PLATFORM_API
+      value: $(params.cnb-platform-api)
+    - name: SSL_CERT_FILE
+      value: /merged-ca/ca-bundle.crt
+    image: $(params.cnb-lifecycle-image)
+    name: export
+    volumeMounts:
+    - mountPath: /layers
+      name: layers-dir
+    - mountPath: /cache
+      name: cache-dir
+    - mountPath: /platform
+      name: empty-dir
+    - mountPath: /merged-ca
+      name: merged-ca
+      readOnly: true
+  - args:
+    - -c
+    - |
+      set -e
+      cat /layers/report.toml | grep "digest" | cut -d'"' -f2 | cut -d'"' -f2 | tr -d '\n' > $(results.shp-image-digest.path)
+    image: registry.access.redhat.com/ubi10@sha256:ccb838d655199bff6a77fc4296a2b2a44e00163dabd0ba8b0d9030f281ec935f
+    name: results
+    volumeMounts:
+    - mountPath: /layers
+      name: layers-dir
+  volumes:
+  - emptyDir: {}
+    name: layers-dir
+  - emptyDir: {}
+    name: empty-dir
+  - emptyDir: {}
+    name: cache-dir
+  - emptyDir: {}
+    name: kaniko-work-dir
+  - configMap:
+      name: registry-ca
+    name: registry-ca
+  - emptyDir: {}
+    name: merged-ca
