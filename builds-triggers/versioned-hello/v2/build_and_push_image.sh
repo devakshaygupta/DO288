@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
-IMAGE=quay.io/redhattraining/ocpdev-builds-triggers-hello:v2
+IMAGE=quay.io/akshaygupta25/ocpdev-builds-triggers-hello:v2
 
-podman build -t ${IMAGE} .
+podman build -t ${IMAGE} -f Containerfile
 
 podman push ${IMAGE}
