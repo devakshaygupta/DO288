@@ -1,0 +1,78 @@
+---
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: nodejs-build
+spec:
+  workspaces:
+    - name: shared
+    - name: git-config
+      secret:
+        secretName: git-clone-config
+  params:
+    - name: IMAGE_NAME
+      type: string
+      default: "exchange"
+    - name: GIT_REPO
+      type: string
+      default: "https://github.com/devakshaygupta/DO288"
+    - name: GIT_REVISION
+      type: string
+      default: "main"
+    - name: APP_PATH
+      type: string
+      default: "pipelines-creation/exchange"
+
+  tasks:
+    - name: fetch-repository
+      taskRef:
+        resolver: cluster
+        params:
+        - name: kind
+          value: task
+        - name: name
+          value: git-clone
+        - name: namespace
+          value: openshift-pipelines
+      params:
+        - name: URL
+          value: $(params.GIT_REPO)
+        - name: REVISION
+          value: $(params.GIT_REVISION)
+        - name: SUBDIRECTORY
+          value: ""
+        - name: DELETE_EXISTING
+          value: "true"
+        - name: SSL_VERIFY
+          value: "false"
+      workspaces:
+        - name: output
+          workspace: shared
+        - name: basic-auth
+          workspace: git-config
+    - name: build-image
+      taskRef:
+        resolver: cluster
+        params:
+        - name: kind
+          value: task
+        - name: name
+          value: buildah
+        - name: namespace
+          value: openshift-pipelines
+      params:
+        - name: IMAGE
+          value: ghcr.io/devakshaygupta/$(params.IMAGE_NAME):latest
+        - name: DOCKERFILE
+          value: Containerfile
+        - name: CONTEXT
+          value: $(params.APP_PATH)
+        - name: TLSVERIFY
+          value: "false"
+        - name: SKIP_PUSH
+          value: "true"
+      runAfter:
+        - fetch-repository
+      workspaces:
+        - name: source
+          workspace: shared
