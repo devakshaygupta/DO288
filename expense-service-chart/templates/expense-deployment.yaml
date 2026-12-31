@@ -1,0 +1,45 @@
+{{ with .Values.expenseService }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: expense-service
+    app.kubernetes.io/component: expense-service
+    app.kubernetes.io/instance: expense-service
+  name: expense-service
+spec:
+  replicas: {{ .replicaCount }}
+  selector:
+    matchLabels:
+      deployment: expense-service
+  strategy: {}
+  template:
+    metadata:
+      labels:
+        deployment: expense-service
+    spec:
+      containers:
+      - env:
+          - name: DATABASE_NAME
+            valueFrom:
+              secretKeyRef:
+                key: database-name
+                name: {{ $.Values.postgres.existingSecret | default "postgresql" }}
+          - name: DATABASE_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                key: database-password
+                name: {{ $.Values.postgres.existingSecret | default "postgresql" }}
+          - name: DATABASE_USER
+            valueFrom:
+              secretKeyRef:
+                key: database-user
+                name: {{ $.Values.postgres.existingSecret | default "postgresql" }}
+        image: {{ .image | quote }}
+        name: expense-service
+        ports:
+        - containerPort: {{ .httpPort }}
+          protocol: TCP
+        - containerPort: {{ .httpsPort }}
+          protocol: TCP
+{{ end }}

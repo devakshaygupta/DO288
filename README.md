@@ -6,7 +6,8 @@ Practice exercises and examples covering application deployment, container workf
 
 ```bash
 oc new-app quay.io/redhattraining/openshift-dev-deploy-cli-weather:1.0  \
--o yaml --name=weather > weather-app.yaml
+-o yaml \
+--name=weather > weather-app.yaml
 ```
 
 2. Expose the service to create route
@@ -19,7 +20,8 @@ oc expose --name=weather service/weather
 
 ```bash
 oc create secret docker-registry ghcr-secret --docker-server ghcr.io \
---docker-username $GHCR_USERNAME --docker-password $GHCR_PAT
+--docker-username $GHCR_USERNAME \
+--docker-password $GHCR_PAT
 ```
 
 4. Get the service account name used by build
@@ -62,9 +64,96 @@ oc delete all -l app=greetings
 10. Create new application linked to Git Repository using specified Image as ImageStream
 
 ```bash
-oc new-app --name builds-triggers --source-secret github-ssh \
---context-dir builds-triggers/versioned-hello/v1  
-$IMAGE~$GIT_REPO
+oc new-app --name builds-triggers \
+--source-secret github-ssh \
+--context-dir builds-triggers/versioned-hello/v1 $IMAGE~$GIT_REPO
+```
+
+11. Mount existing configmap as volume
+
+```bash
+oc set volumes deploy/mysql 
+--add \
+--type configmap \
+--name initdb-volume \
+--configmap-name initdb-cm \                      
+--mount-path /tmp/init-d
+```
+
+12. Create a new persistent volume claim
+
+```bash
+oc set volumes deploy/mysql \                       
+--add \
+--name db-storage-v2 \
+--type pvc \                                
+--claim-mode rwo \
+--claim-size 1Gi \
+--claim-name db-storage-pvc \
+--mount-path /var/lib/mysql
+```
+
+13. Set secrets as environemt variables
+
+```bash
+oc set env deploy/mysql \
+--from=secret/mysql \
+--prefix=MYSQL_
+```
+
+14. Add liveness probe
+
+```bash
+oc set probe deploy/expense-service \
+--liveness \
+--get-url=http://:8080/q/health/live \
+--period-seconds=5 \
+--timeout-seconds=1 \
+--success-threshold=1 \
+--failure-threshold=1 \
+--initial-delay-seconds=5
+```
+
+15. To create fodler strcuture for helm chart
+
+```bash
+helm create my-helm-chart
+```
+
+16. To Validate template after modification
+
+```bash
+helm template -s templates/my-deployment.yaml .
+```
+
+17. To install a chart
+
+```bash
+helm install --wait my-helm-chart .
+```
+
+18. To package the chart
+
+```bash
+helm package .
+```
+
+19. To push the chart to repository
+
+```bash
+helm push my-chart.0.1.0.tgz oci://ghcr.io/devakshaygupta/charts
+```
+
+20. To login to a repository
+
+```bash
+helm repository login ghcr.io
+```
+
+21. To upgrade a chart to newer version 
+
+```bash
+helm upgrade --wait my-chart .
 ```
 
 ## Installing Shipwright Builds on OpenShift
@@ -188,11 +277,11 @@ In both the `analyze` and `export` steps, preserve the existing environment vari
 
 Remove any `workspaces.cache.bound` shell check in `prepare`; Shipwright does not expand that Tekton workspace substitution. The existing permissions loop already handles `/cache`.
 
-The analyzer also needs registry authorization. Grant pull and push roles to the service account used by the TaskRun. Set the TaskRun namespace and image namespace as appropriate; the image namespace below is `builds-process`:
+The analyzer also needs registry authorization. Grant pull and push roles to the service account used by the TaskRun. Set the TaskRun namespace and image namespace as appropriate; the image namespace below is `build-process`:
 
 ```bash
-TASKRUN_NS=builds-process
-IMAGE_NS=builds-process
+TASKRUN_NS=build-process
+IMAGE_NS=build-process
 TASKRUN='replace-with-taskrun-name'
 SA=$(oc get taskrun "$TASKRUN" -n "$TASKRUN_NS" \
   -o jsonpath='{.spec.serviceAccountName}')
