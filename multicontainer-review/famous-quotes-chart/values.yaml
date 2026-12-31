@@ -1,0 +1,9 @@
+redis:
+ redis_password: very-strong
+ database_service_name: quotes-store
+ redis_version: "9.9"
+
+quotes:
+  image: quay.io/redhattraining/ocpdev-redis-quotes:4.22
+  import:
+    enabled: true
