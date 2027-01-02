@@ -18,4 +18,14 @@ spec:
       type: string
       default: "registry.redhat.io/ubi10/nodejs-22:latest"
   steps:
-    - name: TODO
+    - name: npm-run
+      image: $(params.NODE_IMAGE)
+      script: |
+        npm $(params.ARGS) | tee $(results.output.path)
+      workingDir: $(workspaces.source.path)/$(params.CONTEXT)
+      env:
+        - name: CI
+          value: "true"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532

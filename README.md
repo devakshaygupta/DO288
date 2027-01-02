@@ -163,6 +163,14 @@ tkn p start nodejs-build \
   -w name=shared,volumeClaimTemplateFile=volume-template.yaml \
   -w name=git-config,secret=git-clone-config
 ```
+
+23. To view params or other details of task in given namesspace
+
+```bash
+tkn t describe skopeo-copy-internal  -o json \
+| jq .spec.params
+```
+
 ## Installing Shipwright Builds on OpenShift
 
 Follow the [Shipwright direct installation instructions](https://shipwright.io/docs/getting-started/installation#installing-shipwright-builds-directly). Shipwright requires Tekton Pipelines; the controller will not start if the `taskruns.tekton.dev` CRD is missing or does not serve `tekton.dev/v1`.

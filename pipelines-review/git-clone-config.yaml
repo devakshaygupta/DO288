@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: git-clone-config
+type: Opaque
+stringData:
+  .gitconfig: |
+    [init]
+        defaultObjectFormat = sha256
+  .git-credentials: ""

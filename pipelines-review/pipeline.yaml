@@ -6,6 +6,11 @@ spec:
   workspaces:
     - name: shared
     - name: maven_config
+      secret:
+        secretName: maven-settings
+    - name: git-config
+      secret:
+        secretName: git-clone-config
   params:
     - name: GIT_REPO
       type: string
@@ -26,34 +31,90 @@ spec:
   tasks:
     - name: clone-repository
       taskRef:
-        # TODO
+        resolver: cluster
+        params:
+          - name: kind
+            value: task
+          - name: name
+            value: git-clone
+          - name: namespace
+            value: openshift-pipelines
       params:
-        # TODO
+        - name: URL
+          value: $(params.GIT_REPO)
+        - name: REVISION
+          value: $(params.GIT_REVISION)
         - name: DELETE_EXISTING
           value: "true"
         - name: SSL_VERIFY
           value: "false"
       workspaces:
-        # TODO
+        - name: output
+          workspace: shared
+        - name: basic-auth
+          workspace: git-config
 
     - name: build
       taskRef:
-        # TODO
-      params:
-        # TODO
+        name: maven-task
+        kind: Task
       workspaces:
-        # TODO
+        - name: source
+          workspace: shared
+        - name: maven_config
+          workspace: maven_config
+      params:
+        - name: app_path
+          value: $(params.MVN_APP_PATH)
+      runAfter:
+        - clone-repository
 
     - name: oc-deploy
       taskRef:
-        # TODO
+        resolver: cluster
+        params:
+          - name: kind
+            value: task
+          - name: name
+            value: openshift-client
+          - name: namespace
+            value: openshift-pipelines
+      # Run after the build task completes
+      runAfter:
+        - build
+      # Bind workspace to access build artifacts
       workspaces:
-        # TODO
+        - name: manifest_dir
+          workspace: shared
       params:
-        # TODO
+        - name: SCRIPT
+          value: |
+            cd  "$(workspaces.manifest_dir.path)/$(params.MVN_APP_PATH)" || exit 1
+            oc new-build --name=$(params.DEPLOY_APP_NAME) \
+              -l app=$(params.DEPLOY_APP_NAME)  --binary=true \
+              --image-stream=openshift/redhat-openjdk18-openshift:1.16 || echo "BC already exists"
+            oc start-build $(params.DEPLOY_APP_NAME) --wait=true \
+              --from-file=$(params.DEPLOY_ARTIFACT_NAME)
+            oc new-app $(params.DEPLOY_APP_NAME):latest \
+              --name $(params.DEPLOY_APP_NAME) || echo "application exists"
+            oc expose svc $(params.DEPLOY_APP_NAME) || echo "route exists"
 
     - name: skopeo-copy
       taskRef:
-        # TODO
+        resolver: cluster
+        params:
+          - name: kind
+            value: task
+          - name: name
+            value: skopeo-copy
+          - name: namespace
+            value: openshift-pipelines
       params:
-        # TODO
+        - name: SOURCE_IMAGE_URL
+          value: docker://default-route-openshift-image-registry.apps-crc.testing/pipelines-review/$(params.DEPLOY_APP_NAME)
+        - name: DESTINATION_IMAGE_URL
+          value: docker://ghcr.io/devakshaygupta/$(params.DEPLOY_APP_NAME)
+        - name: SRC_TLS_VERIFY
+          value: "false"
+      runAfter:
+        - oc-deploy

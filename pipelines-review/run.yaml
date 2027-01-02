@@ -1,7 +1,7 @@
 apiVersion: tekton.dev/v1
 kind: PipelineRun
 metadata:
-  name: testrun
+  name: testrun-9
   finalizers:
     - chains.tekton.dev/pipelinerun
   labels:
@@ -13,7 +13,7 @@ spec:
     - name: GIT_REVISION
       value: main
     - name: MVN_APP_PATH
-      value: apps/pipelines-review/vertx-site
+      value: pipelines-review/vertx-site
     - name: DEPLOY_ARTIFACT_NAME
       value: target/vertx-site-1.0.0-SNAPSHOT-fat.jar
     - name: DEPLOY_APP_NAME
@@ -33,9 +33,11 @@ spec:
           resources:
             requests:
               storage: 1Gi
-          storageClassName: nfs-storage
+          storageClassName: crc-csi-hostpath-provisioner
           volumeMode: Filesystem
-        status: {}
     - name: maven_config
       secret:
-        secretName: mvn-settings
+        secretName: maven-settings
+    - name: git-config
+      secret:
+        secretName: git-clone-config

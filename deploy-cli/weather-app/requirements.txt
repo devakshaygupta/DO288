@@ -1,4 +1,4 @@
--i http://nexus-infra.apps.lab.example.com/repository/pypi/simple --trusted-host nexus-infra.apps.lab.example.com
+-i http://pypi.org/pypi/simple --trusted-host pypi.org
 click==8.1.3
 Flask==2.3.2
 gunicorn==20.1.0
